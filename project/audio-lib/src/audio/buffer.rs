@@ -26,7 +26,7 @@ impl AudioBuffer {
         self.samples.is_empty()
     }
 
-     pub fn map<F>(&self, f: F) -> Self
+    pub fn map<F>(&self, f: F) -> Self
     where
         F: Fn(f32) -> f32,
     {
