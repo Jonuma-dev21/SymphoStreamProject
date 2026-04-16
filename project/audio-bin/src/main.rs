@@ -12,12 +12,12 @@ fn main() {
 
     let mut pipeline = AudioPipeline::new();
 
-        pipeline.add_node(Box::new(VolumeNode { gain: 2.0 }));
-        pipeline.add_node(Box::new(FilterNode::new(0.01)));
+        pipeline.add_volume_node(VolumeNode { gain: 2.0 });
+        pipeline.add_filter_node(FilterNode::new(0.01));
     
         let input_buffer = AudioBuffer { samples };
         
-        let output_buffer = pipeline.process(&input_buffer);
+        let output_buffer = pipeline.process(input_buffer).clone();
     encode_wav(output_buffer.samples);
 
 }

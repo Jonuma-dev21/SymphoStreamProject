@@ -15,17 +15,24 @@ impl FilterNode {
     }
 }
 
-impl AudioNode for FilterNode {
-    fn process(&mut self, input: &AudioBuffer) -> AudioBuffer {
-        let mut output = Vec::with_capacity(input.samples.len());
 
-        for &sample in &input.samples {
-            // filtre passe-bas simple (lissage)
-            self.prev = self.prev + self.cut_off * (sample - self.prev);
-
-            output.push(self.prev);
-        }
-
-        AudioBuffer { samples: output }
+impl FilterNode {
+    pub fn set_cut_off(&mut self, cut_off: f32) {
+        self.cut_off = cut_off;
     }
+
+    
+}
+
+impl AudioNode for FilterNode {
+    fn process(&mut self, input: AudioBuffer) -> AudioBuffer {
+        
+         input.map(|s| {
+                let filtered = self.prev + self.cut_off * (s - self.prev);
+                self.prev = filtered;
+                filtered
+            }) 
+    }
+    
+
 }

@@ -25,15 +25,15 @@ impl AudioBuffer {
     pub fn is_empty(&self) -> bool {
         self.samples.is_empty()
     }
-
-    pub fn map<F>(&self, f: F) -> Self
+    pub fn map<F>(&self, mut f: F) -> Self
     where
-        F: Fn(f32) -> f32,
+    F: FnMut(f32) -> f32,
     {
         Self {
             samples: self.samples.iter().map(|&s| f(s)).collect(),
         }
     }
+
 
      pub fn scale(&self, gain: f32) -> Self {
         self.map(|s| s * gain)
