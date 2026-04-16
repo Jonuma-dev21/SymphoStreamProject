@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-symphonia = "0.5"
+symphonia = { version = "0.5", features = ["mp3"] }
 hound = "3.5"
