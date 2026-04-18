@@ -2,7 +2,7 @@ use crate::audio::AudioBuffer;
 use crate::pipeline::node::AudioNode;
 
 pub struct FilterNode {
-    pub cut_off: f32,
+    cut_off: f32,
     prev: f32,
 }
 
@@ -15,24 +15,10 @@ impl FilterNode {
     }
 }
 
-
-impl FilterNode {
-    pub fn set_cut_off(&mut self, cut_off: f32) {
-        self.cut_off = cut_off;
-    }
-
-    
-}
-
 impl AudioNode for FilterNode {
-    fn process(&mut self, input: AudioBuffer) -> AudioBuffer {
-        
-         input.map(|s| {
-                let filtered = self.prev + self.cut_off * (s - self.prev);
-                self.prev = filtered;
-                filtered
-            }) 
+    fn process_sample(&mut self, input: f32) -> f32 {
+        let filtered = self.prev + self.cut_off * (input - self.prev);
+        self.prev = filtered;
+        filtered
     }
-    
-
 }
