@@ -1,4 +1,3 @@
-```mermaid
 classDiagram
 
 class AudioEngine {
@@ -7,33 +6,62 @@ class AudioEngine {
 }
 
 class AudioPipeline {
-    - nodes: Vec~Box~dyn AudioNode~~
-    + process(input: f32) f32
+    - root: Box~dyn AudioNode~
+    + next_sample() f32
 }
 
 class AudioNode {
     <<trait>>
-    + process(input: f32) f32
+    + next_sample() f32
 }
 
-class Volume {
-    - gain: f32
-    + process(input: f32) f32
+class SourceNode {
+    - samples: Arc~Vec~f32~~
+    - index: f32
+    - seek: Arc~AtomicI64~
+    + get_seek_handle() Arc~AtomicI64~
+    + next_sample() f32
 }
 
-class Filter {
+class SpeedNode {
+    - speed: Arc~AtomicU32~
+    - input: Box~dyn AudioNode~
+    + get_handle() Arc~AtomicU32~
+    + next_sample() f32
+}
+
+class VolumeNode {
+    - gain: Arc~AtomicU32~
+    - input: Box~dyn AudioNode~
+    + get_handle() Arc~AtomicU32~
+    + next_sample() f32
+}
+
+class FilterNode {
     - cutoff: f32
-    + process(input: f32) f32
+    - prev: f32
+    - input: Box~dyn AudioNode~
+    + next_sample() f32
 }
 
-class Delay {
-    - time: f32
-    + process(input: f32) f32
+class DelayNode {
+    - buffer: Vec~f32~
+    - index: usize
+    - feedback: f32
+    - input: Box~dyn AudioNode~
+    + next_sample() f32
 }
 
 AudioEngine --> AudioPipeline
-AudioPipeline --> AudioNode : contains (0..*)
-AudioNode <|.. Volume
-AudioNode <|.. Filter
-AudioNode <|.. Delay
-```
+AudioPipeline --> AudioNode : root
+
+AudioNode <|.. SourceNode
+AudioNode <|.. SpeedNode
+AudioNode <|.. VolumeNode
+AudioNode <|.. FilterNode
+AudioNode <|.. DelayNode
+
+SpeedNode --> AudioNode : input
+VolumeNode --> AudioNode : input
+FilterNode --> AudioNode : input
+DelayNode --> AudioNode : input
