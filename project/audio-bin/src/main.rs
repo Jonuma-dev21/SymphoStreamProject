@@ -14,18 +14,18 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 fn main() {
 
-    let samples = Arc::new(decode_mp3("ressources/nwel.mp3"));
+   let samples = Arc::new(decode_mp3("ressources/nwel.mp3"));
 
+let source = SourceNode::new(samples.clone());
+let seek_handle = source.get_seek_handle(); // 🔥 AVANT move
 
-    let source = SourceNode::new(samples.clone());
+let speed = SpeedNode::new(1.0, Box::new(source));
+let speed_handle = speed.get_handle();
 
-    let speed = SpeedNode::new(1.0, Box::new(source));
-    let speed_handle = speed.get_handle();
+let filter = FilterNode::new(0.05, Box::new(speed));
 
-    let filter = FilterNode::new(0.05, Box::new(speed));
-
-    let volume = VolumeNode::new(1.0, Box::new(filter));
-    let volume_handle = volume.get_handle();
+let volume = VolumeNode::new(1.0, Box::new(filter));
+let volume_handle = volume.get_handle();
 
     let mut pipeline = AudioPipeline::new(Box::new(volume), volume_handle.clone(), speed_handle.clone());
 
@@ -50,17 +50,26 @@ fn main() {
     stream.play().unwrap();
 
     thread::spawn(move || {
+        seek_handle.store(44100 * 150, Ordering::Relaxed);
+
+       /* thread::sleep(Duration::from_secs(5));
+
+        println!("⏪ Retour de 1 seconde");
+        seek_handle.store(-44100*45, Ordering::Relaxed);
+
         thread::sleep(Duration::from_secs(5));
 
         println!("Speed x2 !");
         speed_handle.store(0.80f32.to_bits(), Ordering::Relaxed);
 
-        thread::sleep(Duration::from_secs(10));
+        thread::sleep(Duration::from_secs(5));
 
         println!("Volume max !");
-        volume_handle.store(3.0f32.to_bits(), Ordering::Relaxed);
+        volume_handle.store(3.0f32.to_bits(), Ordering::Relaxed);*/
+
+
     });
 
     
-    thread::sleep(Duration::from_secs(60));
+    thread::sleep(Duration::from_secs(120));
 }
