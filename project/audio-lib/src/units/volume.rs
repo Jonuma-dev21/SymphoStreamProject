@@ -1,45 +1,28 @@
-use crate::audio::AudioBuffer;
-use crate::pipeline::node::AudioNode;
-
-use std::sync::Arc;
+use std::sync::{Arc};
 use std::sync::atomic::{AtomicU32, Ordering};
-
-
-pub fn f32_to_atomic(v: f32) -> u32 {
-    v.to_bits()
-}
-
-pub fn atomic_to_f32(v: u32) -> f32 {
-    f32::from_bits(v)
-}
+use crate::pipeline::node::AudioNode;
 
 pub struct VolumeNode {
     gain: Arc<AtomicU32>,
+    input: Box<dyn AudioNode>,
 }
 
 impl VolumeNode {
-    pub fn new(gain: f32) -> Self {
+    pub fn new(gain: f32, input: Box<dyn AudioNode>) -> Self {
         Self {
-            gain: Arc::new(AtomicU32::new(f32_to_atomic(gain))),
+            gain: Arc::new(AtomicU32::new(gain.to_bits())),
+            input,
         }
     }
 
-    pub fn set_gain(&self, value: f32) {
-        self.gain.store(f32_to_atomic(value), Ordering::Relaxed);
-    }
-
-    pub fn get_gain(&self) -> f32 {
-        atomic_to_f32(self.gain.load(Ordering::Relaxed))
-    }
-
-    pub fn get_shared(&self) -> Arc<AtomicU32> {
+    pub fn get_handle(&self) -> Arc<AtomicU32> {
         self.gain.clone()
     }
 }
 
 impl AudioNode for VolumeNode {
-    fn process_sample(&mut self, input: f32) -> f32 {
-        let gain = atomic_to_f32(self.gain.load(Ordering::Relaxed));
-        input * gain
+    fn next_sample(&mut self) -> f32 {
+        let g = f32::from_bits(self.gain.load(Ordering::Relaxed));
+        self.input.next_sample() * g
     }
 }

@@ -1,88 +1,66 @@
-use audio_lib::units::volume::VolumeNode;
-use audio_lib::units::filter::FilterNode;
-use audio_lib::units::speed::SpeedNode;
-use audio_lib::pipeline::node::AudioPipeline;
 use audio_lib::process::process::decode_mp3;
+use audio_lib::units::source::SourceNode;
+use audio_lib::units::speed::SpeedNode;
+use audio_lib::units::filter::FilterNode;
+use audio_lib::units::volume::VolumeNode;
+use audio_lib::pipeline::node::AudioPipeline;
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use audio_lib::units::volume::f32_to_atomic;
-use audio_lib::units::volume::atomic_to_f32;
-use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
-
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 fn main() {
-   
-    let samples = decode_mp3("ressources/nwel.mp3");
 
-    let samples = Arc::new(samples);
-    let index = Arc::new(Mutex::new(0usize));
+    let samples = Arc::new(decode_mp3("ressources/nwel.mp3"));
 
-   
-    let mut pipeline = AudioPipeline::new();
-    pipeline.add_volume_node(VolumeNode::new(1.0));
-    pipeline.add_filter_node(FilterNode::new(0.05));
-    pipeline.add_speed_node(SpeedNode::new(1.0));
 
-    
-    let volume_handle = pipeline.get_volume_handle();
+    let source = SourceNode::new(samples.clone());
 
-    let pipeline = Arc::new(Mutex::new(pipeline));
+    let speed = SpeedNode::new(1.0, Box::new(source));
+    let speed_handle = speed.get_handle();
 
-   
+    let filter = FilterNode::new(0.05, Box::new(speed));
+
+    let volume = VolumeNode::new(1.0, Box::new(filter));
+    let volume_handle = volume.get_handle();
+
+    let mut pipeline = AudioPipeline::new(Box::new(volume), volume_handle.clone(), speed_handle.clone());
+
+
     let host = cpal::default_host();
-    let device = host.default_output_device().expect("no output device");
+    let device = host.default_output_device().expect("no device");
     let config = device.default_output_config().unwrap();
 
-    println!("la musiqque va jouer sur : {}", device.name().unwrap());
-
-    
-    let samples_clone = samples.clone();
-    let index_clone = index.clone();
-    let pipeline_clone = pipeline.clone();
-
+    println!("Audio device: {}", device.name().unwrap());
 
     let stream = device.build_output_stream(
         &config.into(),
         move |output: &mut [f32], _| {
-            let mut pipeline = pipeline_clone.lock().unwrap();
-            let mut idx = index_clone.lock().unwrap();
-
             for sample in output.iter_mut() {
-                
-                let mut s = if *idx < samples_clone.len() {
-                    let val = samples_clone[*idx];
-                    *idx += 1;
-                    val
-                } else {
-                    0.0
-                };
-
-                
-                s = pipeline.process_sample(s);
-
-                *sample = s;
+                *sample = pipeline.next_sample();
             }
         },
-        move |err| {
-            eprintln!("Audio error: {}", err);
-        },
+        move |err| eprintln!("Audio error: {err}"),
         None,
     ).unwrap();
 
     stream.play().unwrap();
 
-    
     thread::spawn(move || {
-        println!("Test de Volume normal");
-        thread::sleep(Duration::from_secs(20));
+        thread::sleep(Duration::from_secs(5));
 
-        println!("Volume 3 fois plus fort");
-        volume_handle.store(f32_to_atomic(3.0), Ordering::Relaxed);
+        println!("Speed x2 !");
+        speed_handle.store(0.80f32.to_bits(), Ordering::Relaxed);
+
+        thread::sleep(Duration::from_secs(10));
+
+        println!("Volume max !");
+        volume_handle.store(3.0f32.to_bits(), Ordering::Relaxed);
     });
 
+    
     thread::sleep(Duration::from_secs(60));
 }
