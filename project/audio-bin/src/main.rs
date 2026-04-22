@@ -1,97 +1,123 @@
 use audio_lib::process::process::decode_mp3;
 use audio_lib::units::source::SourceNode;
 use audio_lib::units::speed::SpeedNode;
-use audio_lib::units::filter::FilterNode;
 use audio_lib::units::volume::VolumeNode;
 use audio_lib::pipeline::node::AudioPipeline;
 
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
-use std::thread;
-use std::time::Duration;
-
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use eframe::egui;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-fn main() {
 
-let samples = Arc::new(decode_mp3("ressources/nwel.mp3"));
+struct AudioApp {
+    play_handle: Arc<AtomicBool>,
+    speed_handle: Arc<AtomicU32>,
+    volume_handle: Arc<AtomicU32>,
+    seek_handle: Arc<AtomicU32>,
+    volume_ui: f32,
+    speed_ui: f32,
+}
 
-let source = SourceNode::new(samples.clone());
-let seek_handle = source.get_seek_handle(); 
+impl AudioApp {
+    fn new(play: Arc<AtomicBool>, speed: Arc<AtomicU32>, vol: Arc<AtomicU32>, seek: Arc<AtomicU32>) -> Self {
+        Self {
+            play_handle: play,
+            speed_handle: speed,
+            volume_handle: vol,
+            seek_handle: seek,
+            volume_ui: 1.0,
+            speed_ui: 1.0,
+        }
+    }
+}
 
-let speed = SpeedNode::new(1.0, Box::new(source));
-let speed_handle = speed.get_handle();
+impl eframe::App for AudioApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.heading("Audio Pipeline Control");
+            ui.add_space(10.0);
 
-let filter = FilterNode::new(0.05, Box::new(speed));
-
-let volume = VolumeNode::new(1.0, Box::new(filter));
-let volume_handle = volume.get_handle();
-
-    let mut pipeline = AudioPipeline::new(Box::new(volume), volume_handle.clone(), speed_handle.clone());
-
-
-
-let is_playing = Arc::new(AtomicBool::new(true));
-let play_handle = is_playing.clone();
-
-    let host = cpal::default_host();
-    let device = host.default_output_device().expect("no device");
-    let config = device.default_output_config().unwrap();
-
-    println!("Audio device: {}", device.name().unwrap());
-let is_playing_clone = is_playing.clone();
-let stream = device.build_output_stream(
-    &config.into(),
-    move |output: &mut [f32], _| {
-        if !is_playing_clone.load(Ordering::Relaxed) {
             
-            for sample in output.iter_mut() {
-                *sample = 0.0;
+           ui.horizontal(|ui| {
+                
+                let is_playing = self.play_handle.load(Ordering::Relaxed);
+                if ui.button(if is_playing { "⏸ Pause" } else { "▶ Play" }).clicked() {
+                    self.play_handle.store(!is_playing, Ordering::Relaxed);
+                }
+
+               
+                if ui.button("⏹ Stop").clicked() {
+                    self.play_handle.store(false, Ordering::Relaxed); 
+                    self.seek_handle.store(0, Ordering::Relaxed);  
+                }
+            });
+
+            ui.separator();
+
+            
+            ui.label(format!("Volume: {:.2}", self.volume_ui));
+            if ui.add(egui::Slider::new(&mut self.volume_ui, 0.0..=4.0)).changed() {
+                self.volume_handle.store(self.volume_ui.to_bits(), Ordering::Relaxed);
             }
-            return;
-        }
 
-        
-        for sample in output.iter_mut() {
-            *sample = pipeline.next_sample();
-        }
-    },
-    move |err| eprintln!("Audio error: {err}"),
-    None,
-).unwrap();
+            ui.label(format!("Speed: {:.2}x", self.speed_ui));
+            if ui.add(egui::Slider::new(&mut self.speed_ui, 0.5..=2.5)).changed() {
+                self.speed_handle.store(self.speed_ui.to_bits(), Ordering::Relaxed);
+            }
+        });
+    }
+}
 
-    stream.play().unwrap();
+fn main() -> Result<(), eframe::Error> {
+    
+    let samples = Arc::new(decode_mp3("ressources/nwel.mp3"));
 
-    thread::spawn(move || {
-        seek_handle.store(44100 * 150, Ordering::Relaxed);
-        thread::sleep(Duration::from_secs(5));
+    let source = SourceNode::new(samples.clone());
+    let seek_handle = source.get_seek_handle();
+    
+    let speed_node = SpeedNode::new(1.0, Box::new(source));
+    let speed_handle = speed_node.get_handle();
 
-        println!("Pause");
-        play_handle.store(false, Ordering::Relaxed);
-
-        thread::sleep(Duration::from_secs(5));
-
-        println!("Play");
-        play_handle.store(true, Ordering::Relaxed);
-       /* thread::sleep(Duration::from_secs(5));
-
-        println!("Retour de 1 seconde");
-        seek_handle.store(-44100*45, Ordering::Relaxed);
-
-        thread::sleep(Duration::from_secs(5));
-
-        println!("Speed x2 !");
-        speed_handle.store(0.80f32.to_bits(), Ordering::Relaxed);
-
-        thread::sleep(Duration::from_secs(5));
-
-        println!("Volume max !");
-        volume_handle.store(3.0f32.to_bits(), Ordering::Relaxed);*/
-
-
-    });
+    let volume_node = VolumeNode::new(1.0, Box::new(speed_node));
+    let volume_handle = volume_node.get_handle();
+    
+    let is_playing = Arc::new(AtomicBool::new(true));
+    let play_handle = is_playing.clone();
 
     
-    thread::sleep(Duration::from_secs(120));
+    let host = cpal::default_host();
+    let device = host.default_output_device().expect("Aucun périphérique de sortie trouvé");
+    let config = device.default_output_config().expect("Impossible de récupérer la config audio");
+    
+    let mut pipeline = AudioPipeline::new(Box::new(volume_node));
+    let is_playing_audio = is_playing.clone();
+
+    
+    let stream = device.build_output_stream(
+        &config.into(),
+        move |output: &mut [f32], _| {
+            if is_playing_audio.load(Ordering::Relaxed) {
+                for sample in output.iter_mut() {
+                    *sample = pipeline.next_sample();
+                }
+            } else {
+                for sample in output.iter_mut() { *sample = 0.0; }
+            }
+        },
+        |err| eprintln!("Audio Stream Error: {}", err),
+        None,
+    ).expect("Erreur pour la création du stream");
+
+    stream.play().expect("Erreur lors du lancement de la lecture");
+
+    
+    let options = eframe::NativeOptions::default();
+    eframe::run_native(
+        "Rust Audio Player",
+        options,
+        Box::new(|_cc| {
+            Box::new(AudioApp::new(play_handle, speed_handle, volume_handle, seek_handle))
+        }),
+    )
 }

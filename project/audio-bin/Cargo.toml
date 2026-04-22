@@ -6,3 +6,4 @@ edition = "2024"
 [dependencies]
 audio-lib = { path = "../audio-lib" }
 cpal = "0.15"
+eframe = "0.24"
