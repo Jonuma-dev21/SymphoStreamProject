@@ -24,6 +24,7 @@ struct AudioApp {
     volume_ui: f32,
     speed_ui: f32,
     filter_ui: f32,
+    samples_handle: Arc<Mutex<Vec<f32>>>,
 }
 
 impl AudioApp {
@@ -34,6 +35,7 @@ impl AudioApp {
         seek: Arc<AtomicI64>,
         filter: Arc<AtomicU32>,
         visual_buffer: Arc<Mutex<Vec<f32>>>,
+        samples: Arc<Mutex<Vec<f32>>>,
     ) -> Self {
         Self {
             play_handle: play,
@@ -47,6 +49,7 @@ impl AudioApp {
             volume_ui: 1.0,
             speed_ui: 1.0,
             filter_ui: 1.0,
+            samples_handle: samples,
         }
     }
 }
@@ -124,6 +127,33 @@ impl eframe::App for AudioApp {
             if ui.add(egui::Slider::new(&mut self.filter_ui, 0.0..=1.0)).changed() {
                 self.filter_handle.store(self.filter_ui.to_bits(), Ordering::Relaxed);
             }
+
+            if ui.button("Upload").clicked() {
+
+            let samples_handle = self.samples_handle.clone();
+            let seek = self.seek_handle.clone();
+            let play= self.play_handle.clone();
+
+            std::thread::spawn(move || {
+
+            if let Some(path) = rfd::FileDialog::new()
+            .add_filter("audio", &["mp3", "wav"])
+            .pick_file()
+            {
+                println!("Loading...");
+                seek.store(-i64::MAX, Ordering::Relaxed);
+                play.store(false, Ordering::Relaxed);
+
+                let new_samples = decode_mp3(path.to_str().unwrap());
+                if let Ok(mut samples) = samples_handle.lock() {
+                    *samples = new_samples;
+                }
+
+                play.store(true, Ordering::Relaxed);
+                println!("Loaded!");
+        }
+    });
+    }
         });
     }
 }
@@ -132,7 +162,7 @@ impl eframe::App for AudioApp {
 
 fn main() -> Result<(), eframe::Error> {
 
-    let samples = Arc::new(decode_mp3("ressources/nwel.mp3"));
+    let samples = Arc::new(Mutex::new(decode_mp3("ressources/nwel.mp3")));
 
     let source = SourceNode::new(samples.clone());
     let seek_handle = source.get_seek_handle();
@@ -224,6 +254,7 @@ fn main() -> Result<(), eframe::Error> {
                 seek_handle,
                 filter_handle,
                 visual_buffer,
+                samples.clone(),
             ))
         }),
     )
