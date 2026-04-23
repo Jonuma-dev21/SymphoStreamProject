@@ -3,6 +3,7 @@ use audio_lib::units::source::SourceNode;
 use audio_lib::units::speed::SpeedNode;
 use audio_lib::units::volume::VolumeNode;
 use audio_lib::pipeline::node::AudioPipeline;
+use audio_lib::units::filter::FilterNode;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool,AtomicI64 , AtomicU32, Ordering};
@@ -14,20 +15,24 @@ struct AudioApp {
     play_handle: Arc<AtomicBool>,
     speed_handle: Arc<AtomicU32>,
     volume_handle: Arc<AtomicU32>,
+    filter_handle: Arc<AtomicU32>,
     seek_handle: Arc<AtomicI64>,
     volume_ui: f32,
     speed_ui: f32,
+    filter_ui: f32,
 }
 
 impl AudioApp {
-    fn new(play: Arc<AtomicBool>, speed: Arc<AtomicU32>, vol: Arc<AtomicU32>, seek: Arc<AtomicI64>) -> Self {
+    fn new(play: Arc<AtomicBool>, speed: Arc<AtomicU32>, vol: Arc<AtomicU32>, seek: Arc<AtomicI64>, filter: Arc<AtomicU32>) -> Self {
         Self {
             play_handle: play,
             speed_handle: speed,
             volume_handle: vol,
             seek_handle: seek,
+            filter_handle: filter,
             volume_ui: 1.0,
             speed_ui: 1.0,
+            filter_ui: 1.0,
         }
     }
 }
@@ -73,6 +78,11 @@ impl eframe::App for AudioApp {
             if ui.add(egui::Slider::new(&mut self.speed_ui, 0.5..=2.5)).changed() {
                 self.speed_handle.store(self.speed_ui.to_bits(), Ordering::Relaxed);
             }
+
+            ui.label(format!("Filter Cutoff: {:.2}", self.filter_ui));
+            if ui.add(egui::Slider::new(&mut self.filter_ui, 0.0..=1.0)).changed() {
+                self.filter_handle.store(self.filter_ui.to_bits(), Ordering::Relaxed);
+            }
         });
     }
 }
@@ -87,7 +97,10 @@ fn main() -> Result<(), eframe::Error> {
     let speed_node = SpeedNode::new(1.0, Box::new(source));
     let speed_handle = speed_node.get_handle();
 
-    let volume_node = VolumeNode::new(1.0, Box::new(speed_node));
+    let filter_node = FilterNode::new(1.0, Box::new(speed_node));
+    let filter_handle = filter_node.get_handle();
+
+    let volume_node = VolumeNode::new(1.0, Box::new(filter_node));
     let volume_handle = volume_node.get_handle();
     
     let is_playing = Arc::new(AtomicBool::new(true));
@@ -125,7 +138,7 @@ fn main() -> Result<(), eframe::Error> {
         "Rust Audio Player",
         options,
         Box::new(|_cc| {
-            Box::new(AudioApp::new(play_handle, speed_handle, volume_handle, seek_handle))
+            Box::new(AudioApp::new(play_handle, speed_handle, volume_handle, seek_handle, filter_handle))
         }),
     )
 }
