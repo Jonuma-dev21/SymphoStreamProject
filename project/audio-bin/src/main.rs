@@ -1,15 +1,17 @@
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicI64, Ordering};
+
+use eframe::egui;
+use egui_plot::{Plot, Line, PlotPoints};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+
 use audio_lib::process::process::decode_mp3;
 use audio_lib::units::source::SourceNode;
 use audio_lib::units::speed::SpeedNode;
 use audio_lib::units::volume::VolumeNode;
-use audio_lib::pipeline::node::AudioPipeline;
 use audio_lib::units::filter::FilterNode;
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool,AtomicI64 , AtomicU32, Ordering};
-use eframe::egui;
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-
+use audio_lib::pipeline::node::AudioPipeline;
 
 struct AudioApp {
     play_handle: Arc<AtomicBool>,
@@ -17,19 +19,31 @@ struct AudioApp {
     volume_handle: Arc<AtomicU32>,
     filter_handle: Arc<AtomicU32>,
     seek_handle: Arc<AtomicI64>,
+    visual_buffer: Arc<Mutex<Vec<f32>>>,
+
     volume_ui: f32,
     speed_ui: f32,
     filter_ui: f32,
 }
 
 impl AudioApp {
-    fn new(play: Arc<AtomicBool>, speed: Arc<AtomicU32>, vol: Arc<AtomicU32>, seek: Arc<AtomicI64>, filter: Arc<AtomicU32>) -> Self {
+    fn new(
+        play: Arc<AtomicBool>,
+        speed: Arc<AtomicU32>,
+        vol: Arc<AtomicU32>,
+        seek: Arc<AtomicI64>,
+        filter: Arc<AtomicU32>,
+        visual_buffer: Arc<Mutex<Vec<f32>>>,
+    ) -> Self {
         Self {
             play_handle: play,
             speed_handle: speed,
             volume_handle: vol,
-            seek_handle: seek,
             filter_handle: filter,
+            seek_handle: seek,
+
+            visual_buffer,
+
             volume_ui: 1.0,
             speed_ui: 1.0,
             filter_ui: 1.0,
@@ -37,49 +51,76 @@ impl AudioApp {
     }
 }
 
+
+
 impl eframe::App for AudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+
+        ctx.request_repaint();
+
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Audio Pipeline Control");
+
+            ui.heading("🎧 Audio Player + Waveform");
             ui.add_space(10.0);
 
-            
-           ui.horizontal(|ui| {
-                
-                if ui.button("⏮ Rewind -30").clicked() {
-                    self.seek_handle.store(-44100*30, Ordering::Relaxed);
+            ui.horizontal(|ui| {
+
+                if ui.button("⏮ -30s").clicked() {
+                    self.seek_handle.store(-44100 * 30, Ordering::Relaxed);
                 }
 
-                let is_playing = self.play_handle.load(Ordering::Relaxed);
-                if ui.button(if is_playing { "⏸ Pause" } else { "▶ Play" }).clicked() {
-                    self.play_handle.store(!is_playing, Ordering::Relaxed);
+                let playing = self.play_handle.load(Ordering::Relaxed);
+
+                if ui.button(if playing { "⏸ Pause" } else { "▶ Play" }).clicked() {
+                    self.play_handle.store(!playing, Ordering::Relaxed);
                 }
 
-               
                 if ui.button("⏹ Stop").clicked() {
-                    self.play_handle.store(false, Ordering::Relaxed); 
-                    self.seek_handle.store(-i64::MAX, Ordering::Relaxed);  
+                    self.play_handle.store(false, Ordering::Relaxed);
+                    self.seek_handle.store(-i64::MAX, Ordering::Relaxed);
                 }
 
-                if ui.button("⏭ Forward +30").clicked() {
-                    self.seek_handle.store(44100*30, Ordering::Relaxed);
+                if ui.button("⏭ +30s").clicked() {
+                    self.seek_handle.store(44100 * 30, Ordering::Relaxed);
                 }
             });
 
             ui.separator();
 
-            
+            ui.label("Waveform");
+
+            Plot::new("waveform")
+            .height(200.0)
+            .include_y(-1.0) 
+            .include_y(1.0)   
+            .allow_zoom(false) 
+            .allow_scroll(false)
+            .show(ui, |plot_ui| {
+
+            let buffer = self.visual_buffer.lock().unwrap();
+
+            let points: PlotPoints = buffer
+            .iter()
+            .enumerate()
+            .map(|(i, y)| [i as f64, *y as f64])
+            .collect();
+
+            plot_ui.line(Line::new(points));
+        });
+
+            ui.separator();
+
             ui.label(format!("Volume: {:.2}", self.volume_ui));
             if ui.add(egui::Slider::new(&mut self.volume_ui, 0.0..=4.0)).changed() {
                 self.volume_handle.store(self.volume_ui.to_bits(), Ordering::Relaxed);
             }
 
-            ui.label(format!("Speed: {:.2}x", self.speed_ui));
+            ui.label(format!("Speed: {:.2}", self.speed_ui));
             if ui.add(egui::Slider::new(&mut self.speed_ui, 0.5..=2.5)).changed() {
                 self.speed_handle.store(self.speed_ui.to_bits(), Ordering::Relaxed);
             }
 
-            ui.label(format!("Filter Cutoff: {:.2}", self.filter_ui));
+            ui.label(format!("Filter: {:.2}", self.filter_ui));
             if ui.add(egui::Slider::new(&mut self.filter_ui, 0.0..=1.0)).changed() {
                 self.filter_handle.store(self.filter_ui.to_bits(), Ordering::Relaxed);
             }
@@ -87,13 +128,15 @@ impl eframe::App for AudioApp {
     }
 }
 
+
+
 fn main() -> Result<(), eframe::Error> {
-    
+
     let samples = Arc::new(decode_mp3("ressources/nwel.mp3"));
 
     let source = SourceNode::new(samples.clone());
     let seek_handle = source.get_seek_handle();
-    
+
     let speed_node = SpeedNode::new(1.0, Box::new(source));
     let speed_handle = speed_node.get_handle();
 
@@ -102,43 +145,86 @@ fn main() -> Result<(), eframe::Error> {
 
     let volume_node = VolumeNode::new(1.0, Box::new(filter_node));
     let volume_handle = volume_node.get_handle();
-    
+
+    let mut pipeline = AudioPipeline::new(Box::new(volume_node));
+
     let is_playing = Arc::new(AtomicBool::new(true));
-    let play_handle = is_playing.clone();
 
     
+    let visual_buffer: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::new()));
+
     let host = cpal::default_host();
-    let device = host.default_output_device().expect("Aucun périphérique de sortie trouvé");
-    let config = device.default_output_config().expect("Impossible de récupérer la config audio");
-    
-    let mut pipeline = AudioPipeline::new(Box::new(volume_node));
+    let device = host.default_output_device()
+        .expect("No audio device");
+
+    let config = device.default_output_config()
+        .expect("No config");
+
+    let visual_buffer_audio = visual_buffer.clone();
     let is_playing_audio = is_playing.clone();
 
-    
+    const BLOCK_SIZE: usize = 256;
+
     let stream = device.build_output_stream(
         &config.into(),
         move |output: &mut [f32], _| {
+
+            let mut block = Vec::with_capacity(BLOCK_SIZE);
+
             if is_playing_audio.load(Ordering::Relaxed) {
+
                 for sample in output.iter_mut() {
-                    *sample = pipeline.next_sample();
+
+                    let s = pipeline.next_sample();
+                    *sample = s;
+
+                    block.push(s);
+
+                    if block.len() >= BLOCK_SIZE {
+
+                        let avg = block.iter().sum::<f32>() / BLOCK_SIZE as f32;
+
+                        if let Ok(mut buf) = visual_buffer_audio.lock() {
+
+                            const MAX: usize = 2000;
+
+                            if buf.len() >= MAX {
+                                buf.remove(0);
+                            }
+
+                            buf.push(avg);
+                        }
+
+                        block.clear();
+                    }
                 }
+
             } else {
-                for sample in output.iter_mut() { *sample = 0.0; }
+                for s in output.iter_mut() {
+                    *s = 0.0;
+                }
             }
         },
-        |err| eprintln!("Audio Stream Error: {}", err),
+        |err| eprintln!("Audio error: {err}"),
         None,
-    ).expect("Erreur pour la création du stream");
+    ).expect("stream error");
 
-    stream.play().expect("Erreur lors du lancement de la lecture");
+    stream.play().expect("start error");
 
-    
     let options = eframe::NativeOptions::default();
+
     eframe::run_native(
-        "Rust Audio Player",
+        "Audio Player + Stable Waveform",
         options,
-        Box::new(|_cc| {
-            Box::new(AudioApp::new(play_handle, speed_handle, volume_handle, seek_handle, filter_handle))
+        Box::new(move |_cc| {
+            Box::new(AudioApp::new(
+                is_playing.clone(),
+                speed_handle,
+                volume_handle,
+                seek_handle,
+                filter_handle,
+                visual_buffer,
+            ))
         }),
     )
 }
