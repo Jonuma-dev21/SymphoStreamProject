@@ -5,7 +5,7 @@ use audio_lib::units::volume::VolumeNode;
 use audio_lib::pipeline::node::AudioPipeline;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool,AtomicI64 , AtomicU32, Ordering};
 use eframe::egui;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
@@ -14,13 +14,13 @@ struct AudioApp {
     play_handle: Arc<AtomicBool>,
     speed_handle: Arc<AtomicU32>,
     volume_handle: Arc<AtomicU32>,
-    seek_handle: Arc<AtomicU32>,
+    seek_handle: Arc<AtomicI64>,
     volume_ui: f32,
     speed_ui: f32,
 }
 
 impl AudioApp {
-    fn new(play: Arc<AtomicBool>, speed: Arc<AtomicU32>, vol: Arc<AtomicU32>, seek: Arc<AtomicU32>) -> Self {
+    fn new(play: Arc<AtomicBool>, speed: Arc<AtomicU32>, vol: Arc<AtomicU32>, seek: Arc<AtomicI64>) -> Self {
         Self {
             play_handle: play,
             speed_handle: speed,
@@ -41,6 +41,10 @@ impl eframe::App for AudioApp {
             
            ui.horizontal(|ui| {
                 
+                if ui.button("⏮ Rewind -30").clicked() {
+                    self.seek_handle.store(-44100*30, Ordering::Relaxed);
+                }
+
                 let is_playing = self.play_handle.load(Ordering::Relaxed);
                 if ui.button(if is_playing { "⏸ Pause" } else { "▶ Play" }).clicked() {
                     self.play_handle.store(!is_playing, Ordering::Relaxed);
@@ -49,7 +53,11 @@ impl eframe::App for AudioApp {
                
                 if ui.button("⏹ Stop").clicked() {
                     self.play_handle.store(false, Ordering::Relaxed); 
-                    self.seek_handle.store(0, Ordering::Relaxed);  
+                    self.seek_handle.store(-i64::MAX, Ordering::Relaxed);  
+                }
+
+                if ui.button("⏭ Forward +30").clicked() {
+                    self.seek_handle.store(44100*30, Ordering::Relaxed);
                 }
             });
 

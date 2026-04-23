@@ -34,7 +34,7 @@ impl AudioNode for SpeedNode {
     fn next_sample(&mut self) -> f32 {
         let speed = f32::from_bits(self.speed.load(Ordering::Relaxed));
 
-        // interpolation linéaire
+        
         let out = self.prev + (self.curr - self.prev) * self.frac;
 
         self.frac += speed;
