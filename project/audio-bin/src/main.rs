@@ -137,7 +137,7 @@ impl eframe::App for AudioApp {
             std::thread::spawn(move || {
 
             if let Some(path) = rfd::FileDialog::new()
-            .add_filter("audio", &["mp3", "wav"])
+            .add_filter("audio", &["mp3", "wav", "m4a"])
             .pick_file()
             {
                 println!("Loading...");

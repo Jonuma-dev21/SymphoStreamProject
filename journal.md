@@ -35,3 +35,13 @@ Chaque node exposant des paramètres dynamiques (comme le volume, la vitesse,...
 Pour valider le comportement dynamique du système, un thread secondaire a été ajouté. Celui-ci modifie progressivement certains paramètres du pipeline (comme la vitesse de lecture et le volume) après un délai d’exécution. Cela permet de vérifier que les changements sont immédiatement pris en compte par le moteur audio en cours dexécution.
 
 Cette approche confirme la bonne synchronisation entre le thread audio principal (callback CPAL) et les threads de contrôle externes, tout en assurant une architecture modulaire et extensible.
+
+### 20 Avril 2026
+J'ai ajouter un AtomicBool isplaying pour permettre de faire du play/pause en temps réel, car le type AtomicBool permet de partager l'état de lecture entre le thread audio et les threads de contrôle externes de manière thread-safe. 
+
+J'ai modifié le diagramme de classe parce que j'avait changer d'architecture qui reposait sur une classe AudioBuffer qui stockait les données en mémoire, à une architecture basée sur des nodes audio qui produisent les échantillons en temps réel grâce à un buffer circulaire reposé sur la classe `SourceNode`.
+
+### 23 Avril 2026
+Toutes les fonctionnalités ont été implémentées et testées. Il ne manquait la partie `UI` qui a été implémenté dans la crate `audio-bin` en utilisant `egui` pour créer une interface graphique simple permettant de contrôler les paramètres du pipeline audio en temps réel (play/pause, volume, vitesse,...).
+
+J'ai utlisé l'IA pour m'aider à faire la partie `UI` en lui fournissant une description de l'interface souhaitée et des fonctionnalités à implémenter. Mais toutefois, j'ai dû faire des ajustements manuels pour intégrer correctement les éléments de l'interface avec la logique métier de la crate `audio-lib`, notamment pour assurer une communication fluide entre les deux crates via des handles partagés (comme les `Arc<AtomicU32>` pour le volume et la vitesse).
